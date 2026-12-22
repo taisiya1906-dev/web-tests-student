@@ -1,64 +1,48 @@
-
 import { test, expect } from '../../fixtures/auth.fixture.js';
 import { CreateAdvertisementPage } from '../../pages/createAdvertisementPage.js';
 
 test('Количество больше 100 не позволяет создать объявление', async ({ authedPage }) => {
     const createPage = new CreateAdvertisementPage(authedPage);
-
     const title = `Тест количества ${Date.now()}`;
     const description = 'Проверка ограничения максимального количества';
+    const price = '1000';
     const invalidQuantity = '101';
+    const creationRequests = [];
 
-    await test.step('Открываем форму и заполняем обязательные поля', async () => {
+    await test.step('Заполняем форму, цену и фото', async () => {
         await createPage.openCreateForm();
-
         await createPage.fillTitle(title);
         await createPage.fillDescription(description);
-        await createPage.fillPrice(1000);
+        await createPage.fillPrice(price);
         await createPage.uploadPhoto();
-
         await createPage.enableMultipleQuantity();
-        
-
-        await expect(createPage.quantityInput).toBeVisible();
         await createPage.fillQuantity(invalidQuantity);
     });
 
-    const creationRequests = [];
-
     authedPage.on('request', request => {
         const url = new URL(request.url());
-
-        if (
-            request.method() === 'POST' &&
-            url.pathname === '/api/v1/advertisement'
-        ) {
+        if (request.method() === 'POST' && url.pathname === '/api/v1/advertisement') {
             creationRequests.push(request.url());
         }
     });
 
-    await test.step('Пытаемся опубликовать объявление', async () => {
+    await test.step('Публикуем и проверяем сохранение каждого поля и фотографии', async () => {
         await createPage.publish();
-    });
-
-    await test.step('Проверяем ошибку количества и сохранение данных', async () => {
         await expect(
-            authedPage.getByText('Количество не должно превышать 100', {
-                exact: true
-            })
+            createPage.validationMessage('Количество не должно превышать 100')
         ).toBeVisible();
-
         await expect(authedPage).toHaveURL(/\/advertisements\/create/);
-
         await expect(createPage.titleInput).toHaveValue(title);
         await expect(createPage.descriptionInput).toHaveValue(description);
+        await expect(createPage.priceInput).toHaveValue(price);
         await expect(createPage.quantityInput).toHaveValue(invalidQuantity);
+        await expect(
+    createPage.photoPreview,
+    'После ошибки количества миниатюра загруженной фотографии должна остаться в форме'
+).toBeVisible();
     });
 
-    await test.step('Проверяем отсутствие запроса создания', async () => {
-        expect(
-            creationRequests,
-            'При количестве 101 запрос создания объявления не должен отправляться'
-        ).toHaveLength(0);
+    await test.step('Проверяем отсутствие запроса публикации', async () => {
+        expect(creationRequests, 'Запрос POST /api/v1/advertisement не должен отправляться').toHaveLength(0);
     });
 });

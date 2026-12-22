@@ -1,74 +1,27 @@
-
-import { test, expect } from '@playwright/test';
-
-import { login } from '../../helpers/auth.js';
-import { loadCredentials } from '../../configs/environment.js';
-
-import {
-    createTestAdvertisement,
-    deleteOwnedAdvertisement
-} from '../../helpers/advertisements.js';
-
+import { test, expect } from '../../fixtures/advertisements.fixture.js';
+import { CatalogPage } from '../../pages/catalogPage.js';
 import { FavoritesPage } from '../../pages/favoritesPage.js';
 
-test('Избранное сохраняется после обновления страницы', async ({ page, request }) => {
-    const auth = await login(request, loadCredentials());
+test('Избранное сохраняется после обновления страницы', async ({ page, ads }) => {
+    const advertisement = await ads.create();
+    const catalog = new CatalogPage(page);
+    const favorites = new FavoritesPage(page);
 
-    let advertisement;
+    await test.step('Добавляем объявление из каталога', async () => {
+        await catalog.findAdvertisement(advertisement.title);
+        await expect(catalog.advertisementLink(advertisement.title)).toBeVisible();
+        await catalog.addToFavorites(advertisement.title);
+        await expect(catalog.favoriteButton(advertisement.title, true)).toBeVisible();
+    });
 
-    try {
-        advertisement = await createTestAdvertisement(
-            request,
-            auth.token
-        );
-
-        const favoritesPage = new FavoritesPage(page);
-
-        await page.goto('/');
-
-        const searchInput = page.getByRole('textbox', {
-            name: 'Что ищем?'
-        });
-
-        await searchInput.fill(advertisement.title);
-        await searchInput.press('Enter');
-
-        await expect(
-            favoritesPage.advertisementLink(advertisement.title)
-        ).toBeVisible();
-
-        await favoritesPage.addButton().first().click();
-
-        await expect(
-            favoritesPage.removeButton().first()
-        ).toBeVisible();
-
-        await favoritesPage.openFavorites();
-
-        const favoriteLink = favoritesPage.advertisementLink(
-            advertisement.title
-        );
-
-        await expect(favoriteLink).toBeVisible();
-
+    await test.step('Открываем избранное и обновляем страницу', async () => {
+        await favorites.openFavorites();
+        await expect(favorites.advertisementLink(advertisement.title)).toBeVisible();
         await page.reload();
+    });
 
-        await expect(
-            favoritesPage.advertisementLink(advertisement.title)
-        ).toBeVisible();
-
-        await expect(
-            favoritesPage.removeButton()
-        ).toBeVisible();
-
-    } finally {
-        if (advertisement) {
-            await deleteOwnedAdvertisement(
-                request,
-                auth.token,
-                auth.user.id,
-                advertisement.id
-            );
-        }
-    }
+    await test.step('Карточка и выбранное сердечко сохранились', async () => {
+        await expect(favorites.advertisementLink(advertisement.title)).toBeVisible();
+        await expect(favorites.favoriteButton(advertisement.title, true)).toHaveAttribute('aria-pressed', 'true');
+    });
 });

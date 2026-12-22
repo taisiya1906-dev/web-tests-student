@@ -1,162 +1,66 @@
-
-import { test, expect } from '../../fixtures/auth.fixture.js';
+import { test, expect } from '../../fixtures/advertisements.fixture.js';
 import { CreateAdvertisementPage } from '../../pages/createAdvertisementPage.js';
-import { deleteOwnedAdvertisement } from '../../helpers/advertisements.js';
-import { login } from '../../helpers/auth.js';
-import { loadCredentials } from '../../configs/environment.js';
+import { CatalogPage } from '../../pages/catalogPage.js';
+import { MyAdvertisementsPage } from '../../pages/myAdvertisementsPage.js';
+import { AdvertisementDetailsPage } from '../../pages/advertisementDetailsPage.js';
 
-test('Успешная публикация объявления', async ({ authedPage, request }) => {
+test('Успешная публикация объявления', async ({ authedPage, ads }) => {
+    test.setTimeout(90000);
     const createPage = new CreateAdvertisementPage(authedPage);
-
+    const catalog = new CatalogPage(authedPage);
+    const myAds = new MyAdvertisementsPage(authedPage);
+    const details = new AdvertisementDetailsPage(authedPage);
     const title = `Тест публикации ${Date.now()}`;
     const description = 'Тестовое объявление для проверки публикации';
     const price = 1500;
     const quantity = 3;
 
-    let advertisementId;
+    await test.step('Заполняем форму объявления', async () => {
+        await createPage.openCreateForm();
+        await createPage.fillTitle(title);
+        await createPage.fillDescription(description);
+        await createPage.fillPrice(price);
+        await createPage.uploadPhoto();
+        await createPage.enableMultipleQuantity();
+        await createPage.fillQuantity(quantity);
+    });
 
-    // Получаем данные владельца для безопасной очистки.
-    const auth = await login(request, loadCredentials());
-
-    try {
-        await test.step('Заполняем форму объявления', async () => {
-            await createPage.openCreateForm();
-
-            await createPage.fillTitle(title);
-            await createPage.fillDescription(description);
-            await createPage.fillPrice(price);
-            await createPage.uploadPhoto();
-
-            await createPage.enableMultipleQuantity();
-            await createPage.fillQuantity(quantity);
+    await test.step('Публикуем объявление и сохраняем ID', async () => {
+        const responsePromise = authedPage.waitForResponse(response => {
+            const url = new URL(response.url());
+            return response.request().method() === 'POST' && url.pathname === '/api/v1/advertisement';
         });
-
-        await test.step('Публикуем объявление', async () => {
-            const [response] = await Promise.all([
-                authedPage.waitForResponse(response => {
-                    const url = new URL(response.url());
-
-                    return (
-                        response.request().method() === 'POST' &&
-                        url.pathname === '/api/v1/advertisement'
-                    );
-                }),
-                createPage.publish()
-            ]);
-
-            expect(
-                response.status(),
-                'Сервер должен вернуть HTTP 201'
-            ).toBe(201);
-
-            const advertisement = await response.json();
-
-            advertisementId = advertisement.id;
-
-            expect(
-                advertisementId,
-                'Ответ API должен содержать ID нового объявления'
-            ).toBeTruthy();
-
-            console.log('Создано объявление:', advertisementId);
-        });
-
-        await test.step('Проверяем объявление в разделе Мои объявления', async () => {
-    await authedPage.goto('/my/advertisements');
-
-    const advertisementLink = authedPage.getByRole('link', {
-        name: new RegExp(title)
-    });
-
-    await expect(
-        advertisementLink,
-        'Опубликованное объявление должно отображаться в профиле'
-    ).toBeVisible();
-});
-
-await test.step('Ищем опубликованное объявление в каталоге', async () => {
-    await authedPage.goto('/');
-
-    const searchInput = authedPage.getByRole('textbox', {
-        name: 'Что ищем?'
-    });
-
-    await expect(searchInput).toBeVisible();
-
-    await searchInput.fill(title);
-    await searchInput.press('Enter');
-
-    const advertisementLink = authedPage.getByRole('link', {
-        name: new RegExp(title)
-    });
-
-    await expect(
-        advertisementLink,
-        'В результатах поиска должно отображаться наше объявление'
-    ).toBeVisible();
-    
-await advertisementLink.click();
-
-await test.step('Проверяем данные карточки объявления', async () => {
-    await expect(
-        authedPage.getByRole('heading', {
-            name: title,
-            exact: true
-        }),
-        'Название объявления должно совпадать с введённым'
-    ).toBeVisible();
-
-    await expect(
-        authedPage.getByText(description, { exact: true }),
-        'Описание объявления должно совпадать с введённым'
-    ).toBeVisible();
-    
-await expect(
-    authedPage.getByText(`В наличии ${quantity} шт.`, {
-        exact: true
-    }),
-    'Количество товара должно совпадать с введённым'
-).toBeVisible();
-
-await expect(
-    authedPage.getByText(
-        `${price.toLocaleString('ru-RU')} ₽`,
-        { exact: true }
-    ),
-    'Цена объявления должна совпадать с введённой'
-).toBeVisible();
-
-
-    const photo = authedPage.getByRole('img', {
-        name: new RegExp(title)
-    });
-
-    await expect(
-        photo,
-        'Фотография объявления должна отображаться'
-    ).toBeVisible();
-
-    await expect(photo).toHaveJSProperty('complete', true);
-
-    await expect.poll(
-        () => photo.evaluate(image => image.naturalWidth),
-        { message: 'Фотография должна успешно загрузиться' }
-    ).toBeGreaterThan(0);
-});
-
-});
-
-
-    } finally {
-        if (advertisementId) {
-            await deleteOwnedAdvertisement(
-                request,
-                auth.token,
-                auth.user.id,
-                advertisementId
-            );
-
-            console.log('Удалено объявление:', advertisementId);
+        await createPage.publish();
+        const response = await responsePromise;
+        const result = await response.json();
+        if (result.id) {
+            ads.track(result.id);
         }
-    }
+        expect(response.status(), 'Публикация должна вернуть HTTP 201').toBe(201);
+        expect(result.id, 'Ответ публикации должен содержать ID').toBeTruthy();
+    });
+
+    await test.step('Проверяем своё объявление в профиле', async () => {
+        await myAds.openMyAdvertisements();
+        await expect(myAds.advertisementLink(title)).toBeVisible();
+    });
+
+    await test.step('Ищем и открываем объявление в каталоге', async () => {
+        await catalog.findAdvertisement(title);
+        await expect(catalog.advertisementLink(title)).toBeVisible();
+        await catalog.openAdvertisement(title);
+    });
+
+    await test.step('Проверяем название, описание, цену, количество и фото', async () => {
+        await expect(details.heading(title)).toBeVisible();
+        await expect(details.description(description)).toBeVisible();
+        await expect(details.price(price)).toBeVisible();
+        await expect(details.quantity(quantity)).toBeVisible();
+        const photo = details.photo(title);
+        await expect(photo).toBeVisible();
+        await expect(photo).toHaveJSProperty('complete', true);
+        await expect.poll(() => photo.evaluate(image => image.naturalWidth), {
+            message: 'Загруженное фото должно иметь ненулевую ширину'
+        }).toBeGreaterThan(0);
+    });
 });
